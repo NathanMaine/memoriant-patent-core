@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[all,dev]"
       - name: Run tests
         run: pytest tests/ --cov=memoriant_patent_core --cov-report=xml -q
       - name: Upload coverage
