@@ -1,8 +1,12 @@
 # memoriant-patent-core
 
-![PyPI version](https://img.shields.io/badge/pypi-0.1.0-blue)
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
-![License: MIT](https://img.shields.io/badge/license-MIT-green)
+<p align="center">
+  <img src="https://img.shields.io/pypi/v/memoriant-patent-core" alt="PyPI" />
+  <img src="https://img.shields.io/pypi/pyversions/memoriant-patent-core" alt="Python" />
+  <img src="https://img.shields.io/github/actions/workflow/status/NathanMaine/memoriant-patent-core/test.yml" alt="Tests" />
+  <img src="https://img.shields.io/badge/coverage-100%25-brightgreen" alt="Coverage" />
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
+</p>
 
 AI-powered patent workflow library: prior art search, novelty analysis, and application drafting for provisional, non-provisional, and PCT filings.
 
@@ -130,6 +134,18 @@ provider = OpenAICompatProvider(base_url="http://10.0.4.93:1234/v1", model="your
 
 # vLLM
 provider = OpenAICompatProvider(base_url="http://localhost:8000/v1", model="meta-llama/Llama-3-70b")
+```
+
+## Command Line
+
+```bash
+# Search for prior art
+export PATENTSVIEW_API_KEY=your-key
+memoriant-patent search "wireless power transfer for medical implants"
+memoriant-patent search "adaptive frequency hopping" --format json --max-results 20
+
+# Show version
+memoriant-patent version
 ```
 
 ## Related Projects
