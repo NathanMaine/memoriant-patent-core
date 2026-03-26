@@ -1,8 +1,8 @@
 # memoriant-patent-core
 
 <p align="center">
-  <img src="https://img.shields.io/pypi/v/memoriant-patent-core" alt="PyPI" />
-  <img src="https://img.shields.io/pypi/pyversions/memoriant-patent-core" alt="Python" />
+  <a href="https://pypi.org/project/memoriant-patent-core/"><img src="https://img.shields.io/pypi/v/memoriant-patent-core?cacheBust=1" alt="PyPI" /></a>
+  <a href="https://pypi.org/project/memoriant-patent-core/"><img src="https://img.shields.io/pypi/pyversions/memoriant-patent-core?cacheBust=1" alt="Python" /></a>
   <img src="https://img.shields.io/github/actions/workflow/status/NathanMaine/memoriant-patent-core/test.yml" alt="Tests" />
   <img src="https://img.shields.io/badge/coverage-100%25-brightgreen" alt="Coverage" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License" />
