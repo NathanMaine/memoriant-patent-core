@@ -15,12 +15,17 @@ class ClaudeProvider(LLMProvider):
 
     async def generate(self, prompt: str, system: str | None = None, max_tokens: int = 4096, temperature: float = 0.0) -> LLMResponse:
         logger.info("llm.generate", provider="claude", model=self.model, prompt_length=len(prompt))
-        kwargs = {"model": self.model, "max_tokens": max_tokens, "temperature": temperature, "messages": [{"role": "user", "content": prompt}]}
+        # ``temperature`` is part of the provider interface, but Claude no longer accepts it.
+        kwargs = {"model": self.model, "max_tokens": max_tokens, "messages": [{"role": "user", "content": prompt}]}
         if system:
             kwargs["system"] = system
         try:
             response = await self._client.messages.create(**kwargs)
-            result = LLMResponse(content=response.content[0].text, model=response.model, tokens_used=response.usage.input_tokens + response.usage.output_tokens)
+            # Newer models can put a thinking block ahead of the text.
+            text = "".join(block.text for block in response.content if isinstance(getattr(block, "text", None), str))
+            if not text:
+                raise ValueError("Claude returned no text (stop_reason: {})".format(getattr(response, "stop_reason", None)))
+            result = LLMResponse(content=text, model=response.model, tokens_used=response.usage.input_tokens + response.usage.output_tokens)
             logger.info("llm.generate.complete", provider="claude", tokens_used=result.tokens_used)
             return result
         except Exception as e:
@@ -29,7 +34,8 @@ class ClaudeProvider(LLMProvider):
 
     async def generate_with_thinking(self, prompt: str, system: str | None = None, max_tokens: int = 16000, thinking_budget: int = 10000) -> LLMResponse:
         logger.info("llm.generate", provider="claude", model=self.model, prompt_length=len(prompt))
-        kwargs = {"model": self.model, "max_tokens": max_tokens, "temperature": 1.0, "thinking": {"type": "enabled", "budget_tokens": thinking_budget}, "messages": [{"role": "user", "content": prompt}]}
+        # Current models reject a fixed thinking budget, so ``thinking_budget`` is not sent.
+        kwargs = {"model": self.model, "max_tokens": max_tokens, "thinking": {"type": "adaptive"}, "messages": [{"role": "user", "content": prompt}]}
         if system:
             kwargs["system"] = system
         try:
