@@ -64,6 +64,10 @@ async def _run_search(args):
         print(f"Search failed: {e}")
         sys.exit(1)
 
+    if response.error:
+        print(f"Search failed: {response.error}")
+        sys.exit(1)
+
     if args.format == "json":
         results = [r.model_dump() for r in response.results]
         print(json.dumps(results, indent=2, default=str))
@@ -72,13 +76,13 @@ async def _run_search(args):
             print(f"### {r.patent_id}: {r.title}")
             if r.abstract:
                 print(f"\n{r.abstract[:200]}...\n")
-            print(f"Date: {r.date} | CPC: {', '.join(r.cpc_codes or [])}\n---\n")
+            print(f"Date: {r.patent_date or ''} | CPC: {', '.join(r.cpc_codes or [])}\n---\n")
     else:  # table
         print(f"{'Patent ID':<15} {'Title':<60} {'Date':<12}")
         print("-" * 87)
         for r in response.results:
             title = (r.title[:57] + "...") if len(r.title) > 60 else r.title
-            print(f"{r.patent_id:<15} {title:<60} {str(r.date or ''):<12}")
+            print(f"{r.patent_id:<15} {title:<60} {str(r.patent_date or ''):<12}")
 
     print(f"\n{len(response.results)} results from {response.provider} ({response.duration_ms}ms)")
 

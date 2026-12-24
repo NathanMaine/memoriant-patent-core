@@ -3,6 +3,9 @@
 Coordinates the full end-to-end patent workflow:
   describe → search → analyze → prior_art_gate → draft → review → export → complete
 
+Claim-based checks that had nothing to examine are reported as ``not_checked``
+and are run again on the drafted claims in the review stage.
+
 Supports stage re-entry via ``resume_from`` and a user-override bypass for the
 prior art gate. Each stage is timed and recorded in ``PipelineResult.metrics``.
 Structured logging (structlog) is used throughout.
@@ -17,13 +20,18 @@ from typing import Any
 import structlog
 from pydantic import BaseModel, Field
 
-from memoriant_patent_core.analysis.base import AnalysisModule, AnalysisResult, AnalysisStatus
+from memoriant_patent_core.analysis.base import (
+    AnalysisModule,
+    AnalysisResult,
+    AnalysisStatus,
+    not_checked,
+)
 from memoriant_patent_core.drafting.base import Drafter
 from memoriant_patent_core.export.docx_export import export_docx
 from memoriant_patent_core.export.pdf_export import export_pdf
 from memoriant_patent_core.llm.base import LLMProvider
 from memoriant_patent_core.models.application import DraftApplication, FilingFormat
-from memoriant_patent_core.models.patent import SearchResult
+from memoriant_patent_core.models.patent import Claim, SearchResult
 from memoriant_patent_core.search.aggregator import SearchAggregator
 from memoriant_patent_core.search.base import SearchQuery
 from memoriant_patent_core.storage.base import StorageProvider
@@ -65,7 +73,7 @@ class PipelineResult(BaseModel):
     stages_completed: list[str] = Field(default_factory=list)
     current_stage: str = PipelineStage.DESCRIBE
     draft_application: DraftApplication | None = None
-    export_files: dict | None = None  # {"docx": bytes, "pdf": bytes}
+    export_files: dict | None = None  # {"docx": bytes, "pdf": bytes (if available)}
     analysis_results: list[AnalysisResult] = Field(default_factory=list)
     search_results: list[SearchResult] = Field(default_factory=list)
     metrics: dict = Field(default_factory=dict)  # {stage: {duration_ms, ...}}
@@ -122,6 +130,8 @@ class PatentPipeline:
         project_id: str | None = None,
         resume_from: PipelineStage | str | None = None,
         user_override: bool = False,
+        claims: list[Claim] | None = None,
+        specification: str | None = None,
     ) -> PipelineResult:
         """Execute the patent pipeline and return a PipelineResult.
 
@@ -137,6 +147,10 @@ class PatentPipeline:
             If set, stages *before* this stage are skipped (re-entry).
         user_override:
             When True the prior art gate is bypassed even on CONFLICT.
+        claims:
+            Existing claims to check before drafting (and to apply the gate to).
+        specification:
+            Existing specification text to check the claims against.
         """
         effective_project_id = project_id or str(uuid4.uuid4() if False else uuid.uuid4())
         result = PipelineResult(project_id=effective_project_id)
@@ -186,6 +200,8 @@ class PatentPipeline:
                 invention_description=invention_description,
                 filing_format=fmt,
                 user_override=user_override,
+                claims=claims,
+                specification=specification,
                 log=log,
             )
 
@@ -212,6 +228,8 @@ class PatentPipeline:
         invention_description: str,
         filing_format: FilingFormat,
         user_override: bool,
+        claims: list[Claim] | None,
+        specification: str | None,
         log: Any,
     ) -> PipelineResult:
         """Execute a single named stage, updating result in-place and returning it."""
@@ -225,7 +243,9 @@ class PatentPipeline:
             elif stage == PipelineStage.SEARCH:
                 result = await self._stage_search(result, invention_description, stage_log)
             elif stage == PipelineStage.ANALYZE:
-                result = await self._stage_analyze(result, invention_description, stage_log)
+                result = await self._stage_analyze(
+                    result, invention_description, claims, specification, stage_log
+                )
                 # Prior art gate check immediately after analyze
                 result = self._check_prior_art_gate(result, user_override, stage_log)
             elif stage == PipelineStage.DRAFT:
@@ -282,6 +302,9 @@ class PatentPipeline:
         response = await self._search_aggregator.search(query)
         result.search_results = response.results
 
+        for error in response.errors:
+            result.warnings.append(f"Search provider error: {error}")
+
         if not response.results:
             warning = "No search results found; proceeding without prior art context."
             result.warnings.append(warning)
@@ -297,6 +320,8 @@ class PatentPipeline:
         self,
         result: PipelineResult,
         invention_description: str,
+        claims: list[Claim] | None,
+        specification: str | None,
         log: Any,
     ) -> PipelineResult:
         """Run all analysis modules against the search results."""
@@ -305,10 +330,19 @@ class PatentPipeline:
         for module in self._analysis_modules:
             module_log = log.bind(module=module.module_name)
             module_log.info("pipeline.analyze.module.start")
-            ar = await module.analyze(
-                invention_description=invention_description,
-                search_results=result.search_results,
-            )
+            if getattr(module, "requires_draft", False) is True:
+                ar = not_checked(module.module_name, "needs a drafted application")
+            else:
+                inputs: dict[str, Any] = {}
+                if claims:
+                    inputs["claims"] = claims
+                if specification:
+                    inputs["specification"] = specification
+                ar = await module.analyze(
+                    invention_description=invention_description,
+                    search_results=result.search_results,
+                    **inputs,
+                )
             analysis_results.append(ar)
             module_log.info("pipeline.analyze.module.complete", status=ar.status)
 
@@ -362,6 +396,11 @@ class PatentPipeline:
             prior_art_results=result.search_results,
             preferences=preferences,
         )
+        # Drafters report failure as a placeholder draft carrying ads_data["error"].
+        draft_error = (draft.ads_data or {}).get("error")
+        if draft_error is not None:
+            raise RuntimeError(f"Draft generation failed: {draft_error}")
+
         result.draft_application = draft
         result.current_stage = PipelineStage.DRAFT
         result.stages_completed.append(PipelineStage.DRAFT)
@@ -374,13 +413,62 @@ class PatentPipeline:
         invention_description: str,
         log: Any,
     ) -> PipelineResult:
-        """Run post-draft review (formalities + claims analysis if modules available)."""
-        # Review uses existing analysis modules on the generated draft; if no
-        # modules are configured this stage is a no-op (draft already produced).
+        """Run the checks that could not run before there was a draft.
+
+        Findings here are reported, not gated: the draft already exists.
+        """
+        draft = result.draft_application
+        if draft is None:
+            result.warnings.append("Review checked nothing: no draft application.")
+        else:
+            await self._review_draft(result, invention_description, draft, log)
         log.info("pipeline.review.complete")
         result.current_stage = PipelineStage.REVIEW
         result.stages_completed.append(PipelineStage.REVIEW)
         return result
+
+    async def _review_draft(
+        self,
+        result: PipelineResult,
+        invention_description: str,
+        draft: DraftApplication,
+        log: Any,
+    ) -> None:
+        spec = draft.specification
+        spec_text = "\n\n".join(
+            [spec.background, spec.summary, spec.detailed_description]
+            + [f"{e.title}: {e.description}" for e in spec.embodiments]
+        )
+        conflicts: list[str] = []
+
+        for index, (module, previous) in enumerate(
+            zip(self._analysis_modules, result.analysis_results)
+        ):
+            if previous.status != AnalysisStatus.NOT_CHECKED:
+                continue
+            inputs: dict[str, Any] = {"claims": draft.claims, "specification": spec_text}
+            if getattr(module, "requires_draft", False) is True:
+                inputs = {"draft_application": draft}
+            ar = await module.analyze(
+                invention_description=invention_description,
+                search_results=result.search_results,
+                **inputs,
+            )
+            result.analysis_results[index] = ar
+            log.info("pipeline.review.module.complete", module=ar.module, status=ar.status)
+            if ar.status == AnalysisStatus.CONFLICT:
+                conflicts.append(ar.module)
+
+        if conflicts:
+            result.warnings.append(
+                f"Review found CONFLICT in the drafted application: {conflicts}."
+            )
+        unchecked = [
+            ar.module for ar in result.analysis_results
+            if ar.status == AnalysisStatus.NOT_CHECKED
+        ]
+        if unchecked:
+            result.warnings.append(f"Not checked: {unchecked}. This is not a clearance.")
 
     async def _stage_export(
         self,
@@ -392,15 +480,20 @@ class PatentPipeline:
             raise ValueError("Cannot export: no draft application produced")
 
         docx_bytes = export_docx(result.draft_application)
-        pdf_bytes = export_pdf(result.draft_application)
+        result.export_files = {"docx": docx_bytes}
 
-        result.export_files = {"docx": docx_bytes, "pdf": pdf_bytes}
+        # PDF support is an optional extra; its absence must not discard the DOCX.
+        try:
+            result.export_files["pdf"] = export_pdf(result.draft_application)
+        except ImportError as exc:
+            result.warnings.append(f"PDF export skipped: {exc}")
+            log.warning("pipeline.export.pdf_skipped", reason=str(exc))
         result.current_stage = PipelineStage.EXPORT
         result.stages_completed.append(PipelineStage.EXPORT)
         log.info(
             "pipeline.export.complete",
             docx_bytes=len(docx_bytes),
-            pdf_bytes=len(pdf_bytes),
+            pdf_bytes=len(result.export_files.get("pdf", b"")),
         )
         return result
 

@@ -84,18 +84,18 @@ def test_prior_art_analyzer_stores_provider():
 
 
 # ---------------------------------------------------------------------------
-# No results → CLEAR
+# No results → NOT_CHECKED
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_no_search_results_returns_clear():
+async def test_no_search_results_returns_not_checked():
     llm = _make_llm()
     analyzer = PriorArtAnalyzer(llm_provider=llm)
     result = await analyzer.analyze("A novel widget", search_results=[])
 
     assert isinstance(result, AnalysisResult)
     assert result.module == "prior_art"
-    assert result.status == AnalysisStatus.CLEAR
+    assert result.status == AnalysisStatus.NOT_CHECKED
     assert result.findings == []
     # LLM should NOT have been called — no prior art to compare against
     llm.generate.assert_not_called()

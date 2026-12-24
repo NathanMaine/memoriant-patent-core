@@ -87,11 +87,11 @@ def test_specification_analyzer_stores_provider():
 
 
 # ---------------------------------------------------------------------------
-# Empty inputs → CLEAR
+# Empty inputs → NOT_CHECKED
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_no_claims_returns_clear():
+async def test_no_claims_returns_not_checked():
     llm = _make_llm()
     analyzer = SpecificationAnalyzer(llm_provider=llm)
     result = await analyzer.analyze(
@@ -102,13 +102,13 @@ async def test_no_claims_returns_clear():
     )
     assert isinstance(result, AnalysisResult)
     assert result.module == "specification"
-    assert result.status == AnalysisStatus.CLEAR
+    assert result.status == AnalysisStatus.NOT_CHECKED
     assert result.findings == []
     llm.generate.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_none_claims_returns_clear():
+async def test_none_claims_returns_not_checked():
     llm = _make_llm()
     analyzer = SpecificationAnalyzer(llm_provider=llm)
     result = await analyzer.analyze(
@@ -117,13 +117,13 @@ async def test_none_claims_returns_clear():
         claims=None,
         specification=SAMPLE_SPEC,
     )
-    assert result.status == AnalysisStatus.CLEAR
+    assert result.status == AnalysisStatus.NOT_CHECKED
     assert result.findings == []
     llm.generate.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_no_specification_returns_clear():
+async def test_no_specification_returns_not_checked():
     """Without a specification text, there is nothing to analyze."""
     llm = _make_llm()
     analyzer = SpecificationAnalyzer(llm_provider=llm)
@@ -133,7 +133,7 @@ async def test_no_specification_returns_clear():
         claims=[_make_claim()],
         specification=None,
     )
-    assert result.status == AnalysisStatus.CLEAR
+    assert result.status == AnalysisStatus.NOT_CHECKED
     assert result.findings == []
     llm.generate.assert_not_called()
 

@@ -29,28 +29,47 @@ pip install "memoriant-patent-core[all]"       # All optional dependencies
 
 ```python
 import asyncio
-from memoriant_patent_core import PatentPipeline, ClaudeProvider, UserConfig
-from memoriant_patent_core.models.config import LLMProviderConfig, StorageConfig
+import os
+
+from memoriant_patent_core import (
+    ClaudeProvider,
+    PatentPipeline,
+    ProvisionalDrafter,
+    SearchAggregator,
+)
+from memoriant_patent_core.analysis.novelty import NoveltyAnalyzer
+from memoriant_patent_core.search.patentsview import PatentsViewProvider
+
 
 async def main():
-    config = UserConfig(
-        llm=LLMProviderConfig(provider="claude", model="claude-opus-4-5"),
-        storage=StorageConfig(backend="sqlite", path="patents.db"),
+    provider = ClaudeProvider(api_key=os.environ.get("ANTHROPIC_API_KEY", "YOUR_ANTHROPIC_KEY"))
+    pipeline = PatentPipeline(
+        llm_provider=provider,
+        search_aggregator=SearchAggregator(
+            providers=[PatentsViewProvider(api_key=os.environ["PATENTSVIEW_API_KEY"])]
+        ),
+        analysis_modules=[NoveltyAnalyzer(provider)],
+        drafter=ProvisionalDrafter(provider),
     )
-    provider = ClaudeProvider(api_key="YOUR_ANTHROPIC_KEY", model="claude-opus-4-5")
-
-    pipeline = PatentPipeline(config=config, llm=provider)
 
     result = await pipeline.run(
         invention_description="A method for lossless compression of neural network weights using structured sparsity masks.",
     )
 
-    print(f"Stage reached: {result.stage}")
-    print(f"Draft title: {result.draft.title}")
-    print(f"Claims: {len(result.draft.claims)}")
+    print(f"Stage reached: {result.current_stage}")
+    for warning in result.warnings:
+        print(f"Warning: {warning}")
+    if result.draft_application:
+        print(f"Draft title: {result.draft_application.title}")
+        print(f"Claims: {len(result.draft_application.claims)}")
+
 
 asyncio.run(main())
 ```
+
+A check that had nothing to examine has status `not_checked`, which is not a clearance.
+Claim-based checks run in the review stage on the drafted claims. To check your own claims
+before drafting, pass `claims=[...]` to `run()`.
 
 ## Features
 
@@ -64,48 +83,75 @@ asyncio.run(main())
 
 ## Usage
 
+The examples below run inside an `async` function (each wraps its own here).
+
 ### Search
 
 ```python
-from memoriant_patent_core import SearchAggregator, SearchQuery
+import asyncio
+import os
 
-aggregator = SearchAggregator(providers=[...])
-query = SearchQuery(text="neural network weight compression", max_results=20)
-response = await aggregator.search(query)
-for result in response.results:
-    print(result.patent_number, result.title, result.similarity_score)
+from memoriant_patent_core import SearchAggregator, SearchQuery
+from memoriant_patent_core.search.patentsview import PatentsViewProvider
+
+
+async def search():
+    aggregator = SearchAggregator(
+        providers=[PatentsViewProvider(api_key=os.environ["PATENTSVIEW_API_KEY"])]
+    )
+    query = SearchQuery(query="neural network weight compression", max_results=20)
+    response = await aggregator.search(query)
+    for result in response.results:
+        print(result.patent_id, result.title, result.relevance_score)
+    return response.results
+
+
+prior_art = asyncio.run(search())
 ```
 
 ### Analyze
 
 ```python
+from memoriant_patent_core import Claim, ClaudeProvider
 from memoriant_patent_core.analysis.novelty import NoveltyAnalyzer
-from memoriant_patent_core.analysis.quality_score import QualityScorer
 
-analyzer = NoveltyAnalyzer(llm=provider)
-result = await analyzer.analyze(patent=my_patent, prior_art=search_results)
-print(result.score, result.summary)
+provider = ClaudeProvider(api_key="sk-ant-...")
+claims = [Claim(number=1, type="independent", text="A method comprising pruning weights.")]
+
+
+async def analyze():
+    analyzer = NoveltyAnalyzer(provider)
+    result = await analyzer.analyze("A weight compression method.", prior_art, claims=claims)
+    print(result.status, result.recommendation)
+
+
+asyncio.run(analyze())
 ```
 
 ### Draft
 
 ```python
-from memoriant_patent_core import ProvisionalDrafter, NonProvisionalDrafter, PCTDrafter
+from memoriant_patent_core import NonProvisionalDrafter, ProvisionalDrafter
 
-drafter = ProvisionalDrafter(llm=provider)
-draft = await drafter.draft(patent=my_patent)
 
-np_drafter = NonProvisionalDrafter(llm=provider)
-np_draft = await np_drafter.draft(patent=my_patent, claims=draft.claims)
+async def make_drafts():
+    description = "A weight compression method."
+    draft = await ProvisionalDrafter(provider).draft(description, prior_art)
+    await NonProvisionalDrafter(provider).draft(description, prior_art)
+    return draft
+
+
+draft = asyncio.run(make_drafts())
 ```
 
 ### Export
 
-```python
-from memoriant_patent_core import export_docx, export_pdf
+`export_pdf` needs the `pdf` extra.
 
-docx_bytes = await export_docx(draft)
-pdf_bytes = await export_pdf(draft)
+```python
+from memoriant_patent_core import export_docx
+
+docx_bytes = export_docx(draft)
 
 with open("application.docx", "wb") as f:
     f.write(docx_bytes)

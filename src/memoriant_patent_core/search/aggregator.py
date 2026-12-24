@@ -15,6 +15,7 @@ patent_date descending (None dates sort last within the same score bucket).
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from typing import Any
 
@@ -132,7 +133,11 @@ class SearchAggregator:
     ) -> SearchResponse:
         """Run a single provider and log its duration."""
         t0 = time.monotonic()
-        result = await provider.search(query)
+        if inspect.iscoroutinefunction(provider.search):
+            result = await provider.search(query)
+        else:
+            # Blocking providers run in a worker thread so they stay concurrent.
+            result = await asyncio.to_thread(provider.search, query)
         elapsed = int((time.monotonic() - t0) * 1000)
         logger.info(
             "aggregator_provider_done",

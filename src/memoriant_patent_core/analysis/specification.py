@@ -17,6 +17,9 @@ from memoriant_patent_core.analysis.base import (
     AnalysisResult,
     AnalysisSeverity,
     AnalysisStatus,
+    not_checked,
+    parse_fields,
+    read_severity,
 )
 
 logger = structlog.get_logger(__name__)
@@ -98,12 +101,8 @@ _RECOMMENDATIONS: dict[AnalysisStatus, str] = {
 # ---------------------------------------------------------------------------
 
 def _parse_llm_response(text: str) -> dict[str, str]:
-    fields: dict[str, str] = {}
-    for line in text.splitlines():
-        if ":" in line:
-            key, _, value = line.partition(":")
-            fields[key.strip().upper()] = value.strip()
-    return fields
+    """Parse the structured LLM response into a dict of named fields."""
+    return parse_fields(text)
 
 
 # ---------------------------------------------------------------------------
@@ -136,12 +135,7 @@ class SpecificationAnalyzer(AnalysisModule):
 
         if not effective_claims or not specification:
             log.info("specification.analyze.no_input")
-            return AnalysisResult(
-                module=self.module_name,
-                status=AnalysisStatus.CLEAR,
-                findings=[],
-                recommendation=_RECOMMENDATIONS[AnalysisStatus.CLEAR],
-            )
+            return not_checked(self.module_name, "needs both claims and a specification")
 
         findings: list[AnalysisFinding] = []
         worst_status = AnalysisStatus.CLEAR
@@ -188,7 +182,7 @@ class SpecificationAnalyzer(AnalysisModule):
             )
             fields = _parse_llm_response(response.content)
 
-            severity_str = fields.get("SEVERITY", "low").lower()
+            severity_str = read_severity(fields)
             severity = _SEVERITY_MAP.get(severity_str, AnalysisSeverity.LOW)
             finding_status = _SEVERITY_TO_STATUS.get(severity_str, AnalysisStatus.CLEAR)
 

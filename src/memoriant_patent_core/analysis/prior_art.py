@@ -16,6 +16,9 @@ from memoriant_patent_core.analysis.base import (
     AnalysisResult,
     AnalysisSeverity,
     AnalysisStatus,
+    not_checked,
+    parse_fields,
+    read_severity,
 )
 
 logger = structlog.get_logger(__name__)
@@ -77,12 +80,7 @@ _SEVERITY_MAP: dict[str, AnalysisSeverity] = {
 
 def _parse_llm_response(text: str) -> dict[str, str]:
     """Parse the structured LLM response into a dict of named fields."""
-    fields: dict[str, str] = {}
-    for line in text.splitlines():
-        if ":" in line:
-            key, _, value = line.partition(":")
-            fields[key.strip().upper()] = value.strip()
-    return fields
+    return parse_fields(text)
 
 
 # ---------------------------------------------------------------------------
@@ -129,12 +127,7 @@ class PriorArtAnalyzer(AnalysisModule):
 
         if not search_results:
             log.info("prior_art.analyze.no_results")
-            return AnalysisResult(
-                module=self.module_name,
-                status=AnalysisStatus.CLEAR,
-                findings=[],
-                recommendation=_RECOMMENDATIONS[AnalysisStatus.CLEAR],
-            )
+            return not_checked(self.module_name, "no prior art references to compare against")
 
         findings: list[AnalysisFinding] = []
         worst_status = AnalysisStatus.CLEAR
@@ -187,7 +180,7 @@ class PriorArtAnalyzer(AnalysisModule):
             )
             fields = _parse_llm_response(response.content)
 
-            severity_str = fields.get("SEVERITY", "low").lower()
+            severity_str = read_severity(fields)
             severity = _SEVERITY_MAP.get(severity_str, AnalysisSeverity.LOW)
 
             # Derive per-finding status from severity for aggregation

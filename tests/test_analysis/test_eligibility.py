@@ -85,11 +85,11 @@ def test_eligibility_analyzer_stores_provider():
 
 
 # ---------------------------------------------------------------------------
-# Empty inputs → CLEAR
+# Empty inputs → NOT_CHECKED
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_no_claims_returns_clear():
+async def test_no_claims_returns_not_checked():
     llm = _make_llm()
     analyzer = EligibilityAnalyzer(llm_provider=llm)
     result = await analyzer.analyze(
@@ -99,13 +99,13 @@ async def test_no_claims_returns_clear():
     )
     assert isinstance(result, AnalysisResult)
     assert result.module == "eligibility"
-    assert result.status == AnalysisStatus.CLEAR
+    assert result.status == AnalysisStatus.NOT_CHECKED
     assert result.findings == []
     llm.generate.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_none_claims_returns_clear():
+async def test_none_claims_returns_not_checked():
     llm = _make_llm()
     analyzer = EligibilityAnalyzer(llm_provider=llm)
     result = await analyzer.analyze(
@@ -113,7 +113,7 @@ async def test_none_claims_returns_clear():
         search_results=[],
         claims=None,
     )
-    assert result.status == AnalysisStatus.CLEAR
+    assert result.status == AnalysisStatus.NOT_CHECKED
     assert result.findings == []
     llm.generate.assert_not_called()
 

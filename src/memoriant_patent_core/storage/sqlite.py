@@ -1,5 +1,6 @@
 from __future__ import annotations
 import json
+from pathlib import Path
 from uuid import uuid4
 import aiosqlite
 import structlog
@@ -15,6 +16,11 @@ class SQLiteStorage(StorageProvider):
         self._db: aiosqlite.Connection | None = None
 
     async def initialize(self) -> None:
+        if self._db_path != ":memory:" and not self._db_path.startswith("file:"):
+            path = Path(self._db_path).expanduser()
+            # Owner-only for a directory we create; existing ones are left alone.
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self._db_path = str(path)
         self._db = await aiosqlite.connect(self._db_path)
         self._db.row_factory = aiosqlite.Row
         logger.info("storage.sqlite.initialized", db_path=self._db_path)

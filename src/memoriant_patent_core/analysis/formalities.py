@@ -76,6 +76,7 @@ class FormalitiesAnalyzer(AnalysisModule):
     """
 
     module_name = "formalities"
+    requires_draft = True
 
     def __init__(self, llm_provider: LLMProvider | None = None) -> None:
         self.llm_provider = llm_provider
