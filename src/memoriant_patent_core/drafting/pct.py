@@ -11,7 +11,14 @@ import re
 
 import structlog
 
-from memoriant_patent_core.drafting.base import Drafter, require_sections, plain_headings
+from memoriant_patent_core.drafting.base import (
+    CLAIM_PATTERN,
+    EMBODIMENT_PATTERN,
+    TITLE_PATTERN,
+    Drafter,
+    plain_headings,
+    require_sections,
+)
 from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
 from memoriant_patent_core.models.application import (
     DraftApplication,
@@ -92,8 +99,8 @@ def _extract_section(text: str, header: str, next_headers: list[str]) -> str:
 
 
 def _extract_title(text: str) -> str:
-    match = re.search(r"^TITLE\s*:\s*(.+)$", text, re.MULTILINE | re.IGNORECASE)
-    return match.group(1).strip() if match else "Untitled Invention"
+    match = TITLE_PATTERN.search(text)
+    return (match.group(1).strip().strip("*").strip() if match else "") or "Untitled Invention"
 
 
 def _extract_abstract(text: str) -> str:
@@ -112,14 +119,8 @@ def _extract_abstract(text: str) -> str:
 def _extract_embodiments(text: str) -> list[Embodiment]:
     """Extract all EMBODIMENT N blocks."""
     embodiments: list[Embodiment] = []
-    pattern = re.compile(
-        r"EMBODIMENT\s+\d+\s*:\s*\n"
-        r"Title\s*:\s*(.+?)\n"
-        r"Description\s*:\s*(.*?)(?=\nEMBODIMENT\s+\d+|\nCLAIM\s+\d+|\Z)",
-        re.DOTALL | re.IGNORECASE,
-    )
-    for match in pattern.finditer(text):
-        title = match.group(1).strip()
+    for match in EMBODIMENT_PATTERN.finditer(text):
+        title = match.group(1).strip().strip("*").strip()
         description = match.group(2).strip()
         if title or description:
             embodiments.append(Embodiment(title=title, description=description))
@@ -129,11 +130,7 @@ def _extract_embodiments(text: str) -> list[Embodiment]:
 def _extract_claims(text: str) -> list[Claim]:
     """Extract CLAIM N blocks into Claim objects."""
     claims: list[Claim] = []
-    pattern = re.compile(
-        r"CLAIM\s+(\d+)\s*\(([^)]+)\)\s*:\s*\n(.*?)(?=\nCLAIM\s+\d+|\Z)",
-        re.DOTALL | re.IGNORECASE,
-    )
-    for match in pattern.finditer(text):
+    for match in CLAIM_PATTERN.finditer(text):
         number = int(match.group(1))
         type_raw = match.group(2).strip().lower()
         claim_text = match.group(3).strip()

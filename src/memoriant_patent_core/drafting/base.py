@@ -91,11 +91,55 @@ def require_sections(parsed: dict, *names: str) -> None:
             "Try again, or use a larger model."
         )
 
-_HEADING = r"(TITLE|ABSTRACT|BACKGROUND|SUMMARY|DETAILED[ _]DESCRIPTION|EMBODIMENT[ \t]+\d+|CLAIM[ \t]+\d+(?:[ \t]*\([^)\n]*\))?)"
-# Only lines that start with "#" or "**" count, so ordinary sentences are never touched.
+
+_HEADING = (
+    r"(TITLE|ABSTRACT|BACKGROUND|SUMMARY|DETAILED[ _]DESCRIPTION|EMBODIMENT[ \t]+\d+"
+    r"|CLAIM[ \t]+\d+(?:(?:[ \t]*\*\*)?[ \t]*\([^)\n]*\))?)"
+)
+# A heading starts with "#" or "**" and is followed by nothing or a colon (the
+# title may share its line). Sentences that merely start with these words stay.
 _MARKDOWN_HEADING = re.compile(
-    rf"^[ \t]*(?:#+[ \t]*(?:\*\*)?|\*\*)[ \t]*{_HEADING}[ \t]*:?[ \t]*(?:\*\*)?[ \t]*:?",
+    rf"^[ \t]*(?:#+[ \t]*(?:\*\*[ \t]*)?|\*\*[ \t]*){_HEADING}"
+    r"(?:[ \t]+of[ \t]+(?:the[ \t]+)?(?:invention|disclosure|preferred embodiments?))?"
+    r"(?:(?<=TITLE)\b|(?=[ \t]*(?:\*\*[ \t]*)?(?::|$)))"
+    r"[ \t]*:?[ \t]*(?:\*\*)?[ \t]*:?",
     re.MULTILINE | re.IGNORECASE,
+)
+
+# An empty "TITLE:" must not take the next heading as its text.
+TITLE_PATTERN = re.compile(
+    r"^TITLE[ \t]*:\s*(?!(?:ABSTRACT|BACKGROUND|SUMMARY|DETAILED_DESCRIPTION)[ \t]*(?::|$))(.+)$",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+# "(" or ":" must follow the number, so a wrapped line such as "claim 1, wherein"
+# does not end the claim it belongs to.
+_NEXT_CLAIM = r"^[ \t]*CLAIM\s+\d+[ \t]*[(:]"
+CLAIM_PATTERN = re.compile(
+    rf"^[ \t]*CLAIM\s+(\d+)[ \t]*\(([^)\n]+)\)[ \t]*:\s*(.*?)(?={_NEXT_CLAIM}|\Z)",
+    re.MULTILINE | re.DOTALL | re.IGNORECASE,
+)
+
+
+# Blank lines, leaving the indentation of the next line alone.
+_BLANK_LINES = r"(?:[ \t]*\n)*"
+
+
+def _label(name: str) -> str:
+    """An optional "Name:" label, plain or bold, whose text may start a line later."""
+    return (
+        rf"(?:(?:\*\*)?{name}(?:[ \t]*\*\*)?[ \t]*:(?:[ \t]*\*\*)?[ \t]*"
+        rf"(?:\n{_BLANK_LINES})?)?"
+    )
+
+
+# The title shares the header's line, or sits below it behind a "Title:" label.
+EMBODIMENT_PATTERN = re.compile(
+    r"^[ \t]*EMBODIMENT\s+\d+[ \t]*:[ \t]*(?![ \t])"
+    rf"(?:\n{_BLANK_LINES}[ \t]*(?=(?:\*\*)?Title\b))?"
+    rf"{_label('Title')}([^\n]*)\n{_BLANK_LINES}(?:[ \t]*(?=(?:\*\*)?Description\b))?{_label('Description')}"
+    rf"(.*?)(?=^[ \t]*EMBODIMENT\s+\d+[ \t]*:|{_NEXT_CLAIM}|\Z)",
+    re.MULTILINE | re.DOTALL | re.IGNORECASE,
 )
 
 
@@ -105,5 +149,6 @@ def plain_headings(text: str) -> str:
     Small local models often decorate the headings they were asked to copy.
     """
     return _MARKDOWN_HEADING.sub(
-        lambda m: re.sub(r"(?i)detailed description", "DETAILED_DESCRIPTION", m[1]) + ":", text
+        lambda m: re.sub(r"(?i)detailed description", "DETAILED_DESCRIPTION", m[1].replace("**", "")) + ":",
+        text.replace("\r\n", "\n"),
     )
