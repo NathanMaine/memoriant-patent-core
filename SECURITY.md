@@ -16,6 +16,6 @@ This library handles API keys (Anthropic, PatentsView, SerpAPI) with care:
 
 ## Reporting a Vulnerability
 
-please report it privately through this repository's Security tab ("Report a vulnerability"). If that option is not there, open an issue that only asks for a private contact, with no details of the vulnerability. Do not open a public issue for security vulnerabilities.
+Please report it privately through this repository's Security tab ("Report a vulnerability"). If that option is not there, open an issue that only asks for a private contact, with no details of the vulnerability.
 
 We will acknowledge within 48 hours and provide a fix timeline within 7 days.
