@@ -202,6 +202,8 @@ so do not rely on a small model's verdicts.
 
 If the model cannot be reached or gives no answer, analyzers and drafters raise
 `LLMCallError` instead of recording a finding or writing a placeholder draft.
+Drafters also raise it when a reply lacks a title, a detailed description or,
+for non-provisional and PCT filings, claims.
 
 Prior art search calls public patent APIs over the internet with your query text,
 whichever model you use.

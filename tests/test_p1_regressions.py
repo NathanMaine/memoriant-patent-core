@@ -133,12 +133,15 @@ BLOCKS = re.findall(r"```python\n(.*?)```", README.read_text(), re.DOTALL)
 
 def test_readme_python_examples_run_in_order(tmp_path, monkeypatch):
     """Run every README example, with model and search calls faked."""
+    from memoriant_patent_core.drafting import nonprovisional, pct, provisional
     from memoriant_patent_core.llm.claude import ClaudeProvider
     from memoriant_patent_core.llm.openai_compat import OpenAICompatProvider
     from memoriant_patent_core.search.patentsview import PatentsViewProvider
 
+    drafter_prompts = {m._SYSTEM_PROMPT for m in (nonprovisional, pct, provisional)}
+
     async def generate(self, prompt, system=None, max_tokens=4096, temperature=0.0):
-        text = DRAFT if max_tokens == 4096 and "Reply in EXACTLY" not in (system or "") else "SEVERITY: low"
+        text = DRAFT if system in drafter_prompts else "SEVERITY: low"
         return LLMResponse(content=text, model="m", tokens_used=1)
 
     def search(self, query):

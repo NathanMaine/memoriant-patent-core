@@ -11,7 +11,7 @@ import re
 
 import structlog
 
-from memoriant_patent_core.drafting.base import Drafter
+from memoriant_patent_core.drafting.base import Drafter, require_sections, plain_headings
 from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
 from memoriant_patent_core.models.application import (
     DraftApplication,
@@ -86,7 +86,7 @@ _A4_FORMAT_NOTE = (
 
 def _extract_section(text: str, header: str, next_headers: list[str]) -> str:
     """Extract text between *header* and the next recognised section heading."""
-    pattern = rf"(?:^|\n){re.escape(header)}[:\s]*\n(.*?)(?=\n(?:{'|'.join(re.escape(h) for h in next_headers)})[:\s]|\Z)"
+    pattern = rf"(?:^|\n){re.escape(header)}[ \t]*(?::|(?=\n))(.*?)(?=\n(?:{'|'.join(re.escape(h) for h in next_headers)})[:\s]|\Z)"
     match = re.search(pattern, text, re.DOTALL | re.IGNORECASE)
     return match.group(1).strip() if match else ""
 
@@ -160,6 +160,7 @@ def _extract_claims(text: str) -> list[Claim]:
 
 def _parse_llm_response(content: str) -> dict:
     """Parse the structured LLM response into component parts."""
+    content = plain_headings(content)
     title = _extract_title(content)
     abstract = _extract_abstract(content)
     background = _extract_section(
@@ -254,6 +255,7 @@ class PCTDrafter(Drafter):
             log.info("pct.draft.llm_complete", tokens_used=response.tokens_used)
 
             parsed = _parse_llm_response(response.content)
+            require_sections(parsed, "title", "detailed_description", "claims")
 
             spec = Specification(
                 background=parsed["background"] or "See detailed description.",
