@@ -8,6 +8,7 @@ import inspect
 import pytest
 from anthropic.types import Message, TextBlock, ThinkingBlock, Usage
 
+from memoriant_patent_core.llm.base import LLMCallError
 from memoriant_patent_core.llm.claude import ClaudeProvider
 
 
@@ -51,7 +52,7 @@ async def test_generate_skips_leading_thinking_block():
 @pytest.mark.asyncio
 async def test_generate_fails_when_the_reply_has_no_text():
     provider, _ = _provider()
-    with pytest.raises(ValueError, match="no text"):
+    with pytest.raises(LLMCallError, match="no text"):
         await provider.generate("p")
 
 

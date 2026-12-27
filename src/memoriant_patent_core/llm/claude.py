@@ -23,17 +23,14 @@ class ClaudeProvider(LLMProvider):
             response = await self._client.messages.create(**kwargs)
             # Newer models can put a thinking block ahead of the text.
             text = "".join(block.text for block in response.content if isinstance(getattr(block, "text", None), str))
-            if not text:
+            if not text.strip():
                 raise ValueError("Claude returned no text (stop_reason: {})".format(getattr(response, "stop_reason", None)))
             result = LLMResponse(content=text, model=response.model, tokens_used=response.usage.input_tokens + response.usage.output_tokens)
             logger.info("llm.generate.complete", provider="claude", tokens_used=result.tokens_used)
             return result
-        except anthropic.APIError as e:
-            logger.error("llm.generate.failed", provider="claude", error=str(e))
-            raise LLMCallError(f"Claude call failed (model '{self.model}'): {e}") from e
         except Exception as e:
             logger.error("llm.generate.failed", provider="claude", error=str(e))
-            raise
+            raise LLMCallError(f"Claude call failed (model '{self.model}'): {e}") from e
 
     async def generate_with_thinking(self, prompt: str, system: str | None = None, max_tokens: int = 16000, thinking_budget: int = 10000) -> LLMResponse:
         logger.info("llm.generate", provider="claude", model=self.model, prompt_length=len(prompt))
@@ -50,12 +47,11 @@ class ClaudeProvider(LLMProvider):
                     thinking_text = block.thinking
                 elif block.type == "text":
                     content_text = block.text
+            if not content_text.strip():
+                raise ValueError("Claude returned no text (stop_reason: {})".format(getattr(response, "stop_reason", None)))
             result = LLMResponse(content=content_text, model=response.model, tokens_used=response.usage.input_tokens + response.usage.output_tokens, thinking=thinking_text)
             logger.info("llm.generate.complete", provider="claude", tokens_used=result.tokens_used)
             return result
-        except anthropic.APIError as e:
-            logger.error("llm.generate.failed", provider="claude", error=str(e))
-            raise LLMCallError(f"Claude call failed (model '{self.model}'): {e}") from e
         except Exception as e:
             logger.error("llm.generate.failed", provider="claude", error=str(e))
-            raise
+            raise LLMCallError(f"Claude call failed (model '{self.model}'): {e}") from e

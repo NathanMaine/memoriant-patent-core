@@ -12,7 +12,7 @@ import re
 import structlog
 
 from memoriant_patent_core.drafting.base import Drafter
-from memoriant_patent_core.llm.base import LLMProvider
+from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
 from memoriant_patent_core.models.application import (
     DraftApplication,
     Embodiment,
@@ -265,6 +265,8 @@ class ProvisionalDrafter(Drafter):
             )
             return draft
 
+        except LLMCallError:
+            raise
         except Exception as exc:  # noqa: BLE001
             log.error("provisional.draft.error", error=str(exc))
 

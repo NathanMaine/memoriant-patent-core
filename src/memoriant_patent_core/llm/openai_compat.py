@@ -1,10 +1,23 @@
 from __future__ import annotations
 import os
-from openai import APIConnectionError, APIStatusError, AsyncOpenAI
+import re
+from urllib.parse import urlsplit, urlunsplit
+from openai import AsyncOpenAI
 import structlog
 from memoriant_patent_core.llm.base import LLMCallError, LLMProvider, LLMResponse
 
 logger = structlog.get_logger(__name__)
+
+# Reasoning models put their working first; it is not the answer.
+_LEADING_THOUGHT = re.compile(r"\A\s*<think>.*?(?:</think>|\Z)", re.DOTALL)
+
+
+def without_password(url: str | None) -> str | None:
+    """*url* without any user name or password, for messages and API responses."""
+    if not url:
+        return url
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(netloc=parts.netloc.rsplit("@", 1)[-1]))
 
 
 class OpenAICompatProvider(LLMProvider):
@@ -25,25 +38,23 @@ class OpenAICompatProvider(LLMProvider):
         messages.append({"role": "user", "content": prompt})
         try:
             response = await self._client.chat.completions.create(model=self.model, messages=messages, max_tokens=max_tokens, temperature=temperature)
+            if not getattr(response, "choices", None):
+                raise ValueError("the reply had no choices.")
             choice = response.choices[0]
-            if not choice.message.content:
-                raise LLMCallError(
-                    f"The LLM server at {self.base_url} (model '{self.model}') returned an empty answer "
-                    f"(finish_reason: {choice.finish_reason}). Check LLM_BASE_URL and LLM_MODEL."
-                )
+            answer = _LEADING_THOUGHT.sub("", choice.message.content or "")
+            if not answer.strip():
+                raise ValueError(f"the reply was empty (finish_reason: {choice.finish_reason}).")
             tokens = response.usage.total_tokens if response.usage else 0
-            result = LLMResponse(content=choice.message.content, model=response.model or self.model, tokens_used=tokens)
+            result = LLMResponse(content=answer, model=response.model or self.model, tokens_used=tokens)
             logger.info("llm.generate.complete", provider="openai_compat", tokens_used=result.tokens_used)
             return result
-        except (APIConnectionError, APIStatusError) as e:
+        except Exception as e:
+            # Whatever went wrong, there is no answer, so no caller may treat this as one.
             logger.error("llm.generate.failed", provider="openai_compat", error=str(e))
             raise LLMCallError(
-                f"No usable answer from the LLM server at {self.base_url} (model '{self.model}'): {e} "
-                "Start the server, or check LLM_BASE_URL and LLM_MODEL."
+                f"No usable answer from the LLM server at {without_password(self.base_url)} "
+                f"(model '{self.model}'): {e} Start the server, or check LLM_BASE_URL and LLM_MODEL."
             ) from e
-        except Exception as e:
-            logger.error("llm.generate.failed", provider="openai_compat", error=str(e))
-            raise
 
     async def generate_with_thinking(self, prompt: str, system: str | None = None, max_tokens: int = 16000, thinking_budget: int = 10000) -> LLMResponse:
         return await self.generate(prompt, system, max_tokens, temperature=0.0)

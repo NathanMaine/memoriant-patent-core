@@ -60,6 +60,8 @@ async def main():
     )
 
     print(f"Stage reached: {result.current_stage}")
+    if result.error:
+        print(f"Error: {result.error}")
     for warning in result.warnings:
         print(f"Warning: {warning}")
     if result.draft_application:
@@ -198,8 +200,8 @@ output format less reliably: check every result's status. In testing, an 8B
 model called a claim anticipated while listing an element the reference lacked,
 so do not rely on a small model's verdicts.
 
-If the model cannot be reached or returns nothing, analyzers raise
-`LLMCallError` instead of recording a finding about your invention.
+If the model cannot be reached or gives no answer, analyzers and drafters raise
+`LLMCallError` instead of recording a finding or writing a placeholder draft.
 
 Prior art search calls public patent APIs over the internet with your query text,
 whichever model you use.
