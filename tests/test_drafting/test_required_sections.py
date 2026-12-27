@@ -179,3 +179,48 @@ async def test_a_title_only_embodiment_does_not_swallow_the_next_block(drafter):
         ("Spring cleat", ""),
         ("Rope cleat", "A rope."),
     ]
+
+
+@pytest.mark.parametrize("block", [
+    "CLAIM 2:\nThe widget of claim 1, further comprising a spring.",
+    "CLAIM 2 (dependent on 1)\nThe widget of claim 1, further comprising a spring.",
+    "CLAIM 2 - (dependent on 1):\nThe widget of claim 1, further comprising a spring.",
+    "EMBODIMENT 1 - Steel\nA steel version.",
+    "EMBODIMENT 1 (Steel):\nA steel version.",
+    "EMBODIMENT 1\nTitle: Steel\nDescription: A steel version.",
+    "**EMBODIMENT 1 - Steel**\nA steel version.",
+])
+@pytest.mark.parametrize("drafter", DRAFTERS, ids=lambda cls: cls.__name__)
+async def test_a_header_that_cannot_be_read_fails_the_draft(drafter, block):
+    claim = "CLAIM 1 (independent):\nA widget."
+    if block.startswith("CLAIM"):
+        claim, extra = f"{claim}\n{block}", ""
+    else:
+        extra = block + "\n"
+    reply = _reply("The gear turns.", claim=claim, extra=extra)
+    with pytest.raises(LLMCallError, match="Could not read every"):
+        await drafter(_replying(reply)).draft("A widget.", [])
+
+
+@pytest.mark.parametrize("marker", ["- ", "1. ", "* "])
+@pytest.mark.parametrize("drafter", DRAFTERS, ids=lambda cls: cls.__name__)
+async def test_claims_written_as_a_list_are_read(drafter, marker):
+    claim = f"{marker}CLAIM 1 (independent):\nA widget.\n{marker}CLAIM 2 (dependent on 1):\nThe widget of claim 1."
+    draft = await drafter(_replying(_reply("The gear turns.", claim=claim))).draft("A widget.", [])
+    assert [c.text for c in draft.claims] == ["A widget.", "The widget of claim 1."]
+
+
+@pytest.mark.parametrize("tail", [
+    "EMBODIMENT 1: A steel version with two springs.",
+    "EMBODIMENT 1: Title:" + " " * 100_000,
+], ids=["last-line", "trailing-spaces"])
+async def test_an_embodiment_on_the_last_line_is_kept_and_read_quickly(tail):
+    reply = f"TITLE: Widget\nDETAILED_DESCRIPTION:\nThe gear turns.\n{tail}"
+    started = time.perf_counter()
+    if "steel" in tail:
+        draft = await ProvisionalDrafter(_replying(reply)).draft("A widget.", [])
+        assert [e.title for e in draft.specification.embodiments] == ["A steel version with two springs."]
+    else:  # a header with nothing after it fails the draft
+        with pytest.raises(LLMCallError, match="Could not read every embodiment"):
+            await ProvisionalDrafter(_replying(reply)).draft("A widget.", [])
+    assert time.perf_counter() - started < 2

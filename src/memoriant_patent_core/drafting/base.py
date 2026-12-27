@@ -114,9 +114,11 @@ TITLE_PATTERN = re.compile(
 
 # "(" or ":" must follow the number, so a wrapped line such as "claim 1, wherein"
 # does not end the claim it belongs to.
-_NEXT_CLAIM = r"^[ \t]*CLAIM\s+\d+[ \t]*[(:]"
+# A claim may be written as a list item.
+_BULLET = r"(?:(?:[-*>]|\d+[.)])[ \t]+)?"
+_NEXT_CLAIM = rf"^[ \t]*{_BULLET}CLAIM\s+\d+[ \t]*[(:]"
 CLAIM_PATTERN = re.compile(
-    rf"^[ \t]*CLAIM\s+(\d+)[ \t]*\(([^)\n]+)\)[ \t]*:\s*(.*?)(?={_NEXT_CLAIM}|\Z)",
+    rf"^[ \t]*{_BULLET}CLAIM\s+(\d+)[ \t]*\(([^)\n]+)\)[ \t]*:\s*(.*?)(?={_NEXT_CLAIM}|\Z)",
     re.MULTILINE | re.DOTALL | re.IGNORECASE,
 )
 
@@ -137,10 +139,24 @@ def _label(name: str) -> str:
 EMBODIMENT_PATTERN = re.compile(
     r"^[ \t]*EMBODIMENT\s+\d+[ \t]*:[ \t]*(?![ \t])"
     rf"(?:\n{_BLANK_LINES}[ \t]*(?=(?:\*\*)?Title\b))?"
-    rf"{_label('Title')}([^\n]*)\n{_BLANK_LINES}(?:[ \t]*(?=(?:\*\*)?Description\b))?{_label('Description')}"
+    rf"{_label('Title')}([^\n]*)(?:\n|\Z){_BLANK_LINES}(?:[ \t]*(?=(?:\*\*)?Description\b))?{_label('Description')}"
     rf"(.*?)(?=^[ \t]*EMBODIMENT\s+\d+[ \t]*:|{_NEXT_CLAIM}|\Z)",
     re.MULTILINE | re.DOTALL | re.IGNORECASE,
 )
+
+
+def require_all_read(reply: str, claims: list, embodiments: list) -> None:
+    """Reject a reply holding a numbered claim or embodiment that was not read.
+
+    Dropping one silently would put an incomplete application in front of the user.
+    """
+    text = plain_headings(reply)
+    for name, lead, found in (("claim", _BULLET, claims), ("embodiment", "", embodiments)):
+        header = rf"^[ \t]*(?:[#*]+[ \t]*)?{lead}{name}\s+\d+[ \t]*(?:[(:\[\-\u2013\u2014]|$)"
+        if len(re.findall(header, text, re.MULTILINE | re.IGNORECASE)) > len(found):
+            raise LLMCallError(
+                f"Could not read every {name} in the model's reply. Try again, or use a larger model."
+            )
 
 
 def plain_headings(text: str) -> str:

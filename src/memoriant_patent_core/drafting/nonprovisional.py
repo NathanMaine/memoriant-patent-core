@@ -22,6 +22,7 @@ from memoriant_patent_core.drafting.base import (
     TITLE_PATTERN,
     Drafter,
     plain_headings,
+    require_all_read,
     require_sections,
 )
 from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
@@ -276,6 +277,7 @@ class NonProvisionalDrafter(Drafter):
 
             parsed = _parse_llm_response(response.content)
             require_sections(parsed, "title", "detailed_description", "claims")
+            require_all_read(response.content, parsed["claims"], parsed["embodiments"])
 
             spec = Specification(
                 background=parsed["background"] or "See detailed description.",
