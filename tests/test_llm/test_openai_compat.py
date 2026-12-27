@@ -10,7 +10,7 @@ def ollama_provider():
         mock_client = MagicMock()
         mock_cls.return_value = mock_client
         provider = OpenAICompatProvider(
-            base_url="http://10.0.4.93:11434/v1",
+            base_url="http://localhost:11434/v1",
             model="llama3.1",
         )
         provider._client = mock_client
@@ -86,7 +86,7 @@ async def test_openai_compat_constructor_direct():
         mock_cls.return_value = MagicMock()
         provider = OpenAICompatProvider(
             api_key="my-key",
-            base_url="http://10.0.4.93:1234/v1",
+            base_url="http://localhost:1234/v1",
             model="qwen2.5",
         )
     assert provider.model == "qwen2.5"

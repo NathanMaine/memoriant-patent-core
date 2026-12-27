@@ -27,12 +27,15 @@ pip install "memoriant-patent-core[all]"       # All optional dependencies
 
 ## Quick Start
 
+The language model runs on your own server, Ollama on this machine by default
+(`ollama pull llama3.1:8b`). See [Use your own local AI](#use-your-own-local-ai).
+
 ```python
 import asyncio
 import os
 
 from memoriant_patent_core import (
-    ClaudeProvider,
+    OpenAICompatProvider,
     PatentPipeline,
     ProvisionalDrafter,
     SearchAggregator,
@@ -42,7 +45,7 @@ from memoriant_patent_core.search.patentsview import PatentsViewProvider
 
 
 async def main():
-    provider = ClaudeProvider(api_key=os.environ.get("ANTHROPIC_API_KEY", "YOUR_ANTHROPIC_KEY"))
+    provider = OpenAICompatProvider()  # reads LLM_BASE_URL and LLM_MODEL
     pipeline = PatentPipeline(
         llm_provider=provider,
         search_aggregator=SearchAggregator(
@@ -77,7 +80,7 @@ before drafting, pass `claims=[...]` to `run()`.
 - **AI Analysis** — Novelty, obviousness, claim quality scoring, eligibility assessment, formalities review
 - **Application Drafting** — Provisional, non-provisional (utility), PCT with structured claims and specifications
 - **Export** — DOCX (python-docx) and PDF (WeasyPrint) with USPTO-compliant formatting
-- **LLM Agnostic** — Claude (default), OpenAI-compatible endpoints (Ollama, vLLM, LM Studio)
+- **LLM Agnostic**: local OpenAI-compatible servers (Ollama by default, vLLM, LM Studio); Claude as an opt-in
 - **Encrypted Storage** — SQLite (local), Qdrant (vector), PostgreSQL/Supabase, with AES-256 secret storage
 - **Pipeline Orchestration** — Full end-to-end workflow with stage re-entry, metrics, and structured logging
 
@@ -112,10 +115,10 @@ prior_art = asyncio.run(search())
 ### Analyze
 
 ```python
-from memoriant_patent_core import Claim, ClaudeProvider
+from memoriant_patent_core import Claim, OpenAICompatProvider
 from memoriant_patent_core.analysis.novelty import NoveltyAnalyzer
 
-provider = ClaudeProvider(api_key="sk-ant-...")
+provider = OpenAICompatProvider()
 claims = [Claim(number=1, type="independent", text="A method comprising pruning weights.")]
 
 
@@ -157,29 +160,53 @@ with open("application.docx", "wb") as f:
     f.write(docx_bytes)
 ```
 
-## Configuration
+## Use your own local AI
 
-### Claude (default)
+`OpenAICompatProvider()` talks to any OpenAI-compatible server. Choose it with
+environment variables (see `.env.example`):
+
+```bash
+export LLM_BASE_URL="http://localhost:11434/v1"
+export LLM_MODEL="llama3.1:8b"
+```
+
+or pass the same values in code:
+
+```python
+from memoriant_patent_core import OpenAICompatProvider
+
+provider = OpenAICompatProvider(base_url="http://localhost:11434/v1", model="llama3.1:8b")
+```
+
+| Server | `LLM_BASE_URL` | `LLM_MODEL` |
+|---|---|---|
+| Ollama (default) | `http://localhost:11434/v1` | a name from `ollama list` |
+| LM Studio | `http://localhost:1234/v1` | the model id LM Studio shows |
+| vLLM | `http://localhost:8000/v1` | the model you served |
+
+To use a server on another machine on your network, put its address in the URL,
+for example `http://<ai-server-ip>:11434/v1`. Ollama needs `OLLAMA_HOST=0.0.0.0`
+on that machine, and LM Studio and vLLM must also be set to listen on the
+network. These servers have no authentication by default, so use trusted
+networks only: invention disclosures are sensitive. `LLM_API_KEY` is only needed
+if your server asks for one. No CORS setting is needed for this library.
+
+Patent prompts are long. Ollama cuts off input that exceeds its context window
+without an error, so raise it on the server with `OLLAMA_CONTEXT_LENGTH` if your
+disclosures or prior art are large. Small models also follow the requested
+output format less reliably: check every result's status.
+
+Prior art search calls public patent APIs over the internet with your query text,
+whichever model you use.
+
+### Claude (optional, cloud)
+
+Used only if you construct it. Your text is sent to Anthropic.
 
 ```python
 from memoriant_patent_core import ClaudeProvider
 
 provider = ClaudeProvider(api_key="sk-ant-...", model="claude-opus-4-5")
-```
-
-### Ollama / vLLM / LM Studio (local)
-
-```python
-from memoriant_patent_core import OpenAICompatProvider
-
-# Ollama on DGX Spark
-provider = OpenAICompatProvider(base_url="http://10.0.4.93:11434/v1", model="qwen2.5:72b")
-
-# LM Studio
-provider = OpenAICompatProvider(base_url="http://10.0.4.93:1234/v1", model="your-model")
-
-# vLLM
-provider = OpenAICompatProvider(base_url="http://localhost:8000/v1", model="meta-llama/Llama-3-70b")
 ```
 
 ## Command Line

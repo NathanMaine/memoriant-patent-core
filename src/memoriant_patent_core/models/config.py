@@ -4,9 +4,9 @@ from pydantic import BaseModel
 
 
 class LLMProviderConfig(BaseModel):
-    provider: str = "claude"
+    provider: str = "ollama"
     endpoint: str | None = None
-    model: str = "claude-opus-4-6"
+    model: str = "llama3.1:8b"
     extended_thinking: bool = True
     max_tokens: int = 128000
     api_key: str | None = None
@@ -21,9 +21,9 @@ class SearchProviderConfig(BaseModel):
 
 
 class EmbeddingConfig(BaseModel):
-    provider: str = "openai"
-    model: str = "text-embedding-3-small"
-    dimensions: int = 1536
+    provider: str = "ollama"
+    model: str = "nomic-embed-text"
+    dimensions: int = 768
 
 
 class StorageConfig(BaseModel):

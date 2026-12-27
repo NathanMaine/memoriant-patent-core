@@ -3,8 +3,8 @@ from memoriant_patent_core.models.config import UserConfig, LLMProviderConfig, S
 
 def test_default_config():
     cfg = UserConfig()
-    assert cfg.llm.provider == "claude"
-    assert cfg.llm.model == "claude-opus-4-6"
+    assert cfg.llm.provider == "ollama"
+    assert cfg.llm.model == "llama3.1:8b"
     assert cfg.llm.extended_thinking is True
 
 
@@ -12,13 +12,13 @@ def test_ollama_config():
     cfg = UserConfig(
         llm=LLMProviderConfig(
             provider="ollama",
-            endpoint="http://10.0.4.93:11434",
+            endpoint="http://localhost:11434",
             model="llama3.1:70b",
             extended_thinking=False,
         )
     )
     assert cfg.llm.provider == "ollama"
-    assert cfg.llm.endpoint == "http://10.0.4.93:11434"
+    assert cfg.llm.endpoint == "http://localhost:11434"
 
 
 def test_search_config_defaults():
