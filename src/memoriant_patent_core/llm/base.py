@@ -10,6 +10,10 @@ class LLMResponse(BaseModel):
     thinking: str | None = None
 
 
+class LLMCallError(RuntimeError):
+    """The model gave no answer, so there is nothing to judge the invention by."""
+
+
 class LLMProvider(ABC):
     provider_name: str = "base"
 

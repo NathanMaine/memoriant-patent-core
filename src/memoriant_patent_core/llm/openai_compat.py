@@ -2,7 +2,7 @@ from __future__ import annotations
 import os
 from openai import APIConnectionError, APIStatusError, AsyncOpenAI
 import structlog
-from memoriant_patent_core.llm.base import LLMProvider, LLMResponse
+from memoriant_patent_core.llm.base import LLMCallError, LLMProvider, LLMResponse
 
 logger = structlog.get_logger(__name__)
 
@@ -26,13 +26,18 @@ class OpenAICompatProvider(LLMProvider):
         try:
             response = await self._client.chat.completions.create(model=self.model, messages=messages, max_tokens=max_tokens, temperature=temperature)
             choice = response.choices[0]
+            if not choice.message.content:
+                raise LLMCallError(
+                    f"The LLM server at {self.base_url} (model '{self.model}') returned an empty answer "
+                    f"(finish_reason: {choice.finish_reason}). Check LLM_BASE_URL and LLM_MODEL."
+                )
             tokens = response.usage.total_tokens if response.usage else 0
-            result = LLMResponse(content=choice.message.content or "", model=response.model or self.model, tokens_used=tokens)
+            result = LLMResponse(content=choice.message.content, model=response.model or self.model, tokens_used=tokens)
             logger.info("llm.generate.complete", provider="openai_compat", tokens_used=result.tokens_used)
             return result
         except (APIConnectionError, APIStatusError) as e:
             logger.error("llm.generate.failed", provider="openai_compat", error=str(e))
-            raise RuntimeError(
+            raise LLMCallError(
                 f"No usable answer from the LLM server at {self.base_url} (model '{self.model}'): {e} "
                 "Start the server, or check LLM_BASE_URL and LLM_MODEL."
             ) from e

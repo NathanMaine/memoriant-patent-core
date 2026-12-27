@@ -194,7 +194,12 @@ if your server asks for one. No CORS setting is needed for this library.
 Patent prompts are long. Ollama cuts off input that exceeds its context window
 without an error, so raise it on the server with `OLLAMA_CONTEXT_LENGTH` if your
 disclosures or prior art are large. Small models also follow the requested
-output format less reliably: check every result's status.
+output format less reliably: check every result's status. In testing, an 8B
+model called a claim anticipated while listing an element the reference lacked,
+so do not rely on a small model's verdicts.
+
+If the model cannot be reached or returns nothing, analyzers raise
+`LLMCallError` instead of recording a finding about your invention.
 
 Prior art search calls public patent APIs over the internet with your query text,
 whichever model you use.

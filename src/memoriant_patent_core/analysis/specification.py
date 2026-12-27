@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import structlog
 
-from memoriant_patent_core.llm.base import LLMProvider
+from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
 from memoriant_patent_core.models.patent import Claim, SearchResult
 from memoriant_patent_core.analysis.base import (
     AnalysisFinding,
@@ -200,6 +200,8 @@ class SpecificationAnalyzer(AnalysisModule):
                 statute="35 USC 112(a)",
             )
 
+        except LLMCallError:
+            raise
         except Exception as exc:  # noqa: BLE001
             log.error("specification.check.error", error=str(exc))
             return AnalysisFinding(

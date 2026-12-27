@@ -8,7 +8,7 @@ from __future__ import annotations
 import structlog
 from pydantic import BaseModel, Field
 
-from memoriant_patent_core.llm.base import LLMProvider
+from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
 from memoriant_patent_core.models.application import DraftApplication
 from memoriant_patent_core.analysis.base import AnalysisResult
 
@@ -300,6 +300,8 @@ class PatentQualityScorer:
                 "recommendation": recommendation,
             }
 
+        except LLMCallError:
+            raise
         except Exception as exc:  # noqa: BLE001
             log.error("quality_scorer.dimension.error", error=str(exc))
             return {

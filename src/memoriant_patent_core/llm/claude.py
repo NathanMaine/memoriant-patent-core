@@ -1,7 +1,7 @@
 from __future__ import annotations
 import anthropic
 import structlog
-from memoriant_patent_core.llm.base import LLMProvider, LLMResponse
+from memoriant_patent_core.llm.base import LLMCallError, LLMProvider, LLMResponse
 
 logger = structlog.get_logger(__name__)
 
@@ -28,6 +28,9 @@ class ClaudeProvider(LLMProvider):
             result = LLMResponse(content=text, model=response.model, tokens_used=response.usage.input_tokens + response.usage.output_tokens)
             logger.info("llm.generate.complete", provider="claude", tokens_used=result.tokens_used)
             return result
+        except anthropic.APIError as e:
+            logger.error("llm.generate.failed", provider="claude", error=str(e))
+            raise LLMCallError(f"Claude call failed (model '{self.model}'): {e}") from e
         except Exception as e:
             logger.error("llm.generate.failed", provider="claude", error=str(e))
             raise
@@ -50,6 +53,9 @@ class ClaudeProvider(LLMProvider):
             result = LLMResponse(content=content_text, model=response.model, tokens_used=response.usage.input_tokens + response.usage.output_tokens, thinking=thinking_text)
             logger.info("llm.generate.complete", provider="claude", tokens_used=result.tokens_used)
             return result
+        except anthropic.APIError as e:
+            logger.error("llm.generate.failed", provider="claude", error=str(e))
+            raise LLMCallError(f"Claude call failed (model '{self.model}'): {e}") from e
         except Exception as e:
             logger.error("llm.generate.failed", provider="claude", error=str(e))
             raise

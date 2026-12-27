@@ -29,7 +29,7 @@ from memoriant_patent_core.analysis.base import (
 from memoriant_patent_core.drafting.base import Drafter
 from memoriant_patent_core.export.docx_export import export_docx
 from memoriant_patent_core.export.pdf_export import export_pdf
-from memoriant_patent_core.llm.base import LLMProvider
+from memoriant_patent_core.llm.base import LLMCallError, LLMProvider
 from memoriant_patent_core.models.application import DraftApplication, FilingFormat
 from memoriant_patent_core.models.patent import Claim, SearchResult
 from memoriant_patent_core.search.aggregator import SearchAggregator
@@ -449,11 +449,17 @@ class PatentPipeline:
             inputs: dict[str, Any] = {"claims": draft.claims, "specification": spec_text}
             if getattr(module, "requires_draft", False) is True:
                 inputs = {"draft_application": draft}
-            ar = await module.analyze(
-                invention_description=invention_description,
-                search_results=result.search_results,
-                **inputs,
-            )
+            try:
+                ar = await module.analyze(
+                    invention_description=invention_description,
+                    search_results=result.search_results,
+                    **inputs,
+                )
+            except LLMCallError as exc:
+                # The draft exists; report the gap instead of discarding it.
+                result.warnings.append(f"Check '{module.module_name}' not run: {exc}")
+                log.warning("pipeline.review.module.failed", module=module.module_name, error=str(exc))
+                continue
             result.analysis_results[index] = ar
             log.info("pipeline.review.module.complete", module=ar.module, status=ar.status)
             if ar.status == AnalysisStatus.CONFLICT:
